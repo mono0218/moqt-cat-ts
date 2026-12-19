@@ -1,32 +1,56 @@
+/**
+ * The subset of CBOR (RFC 8949) that a CAT needs: integers, text and byte strings, null,
+ * arrays, integer-keyed maps and tags.
+ *
+ * Map entries are written in insertion order, so the caller decides the key order.
+ */
 export type Cbor =
   | number
   | string
   | Uint8Array
   | null
   | readonly Cbor[]
-  | { readonly pairs: readonly (readonly [number, Cbor])[] }
-  | { readonly tag: number; readonly value: Cbor };
+  | Map<number, Cbor>
+  | CborTag;
 
-const MAJOR = { array: 4, bytes: 2, map: 5, negative: 1, tag: 6, text: 3, unsigned: 0 } as const;
+export interface CborTag {
+  readonly tag: number;
+  readonly value: Cbor;
+}
+
+const Major = {
+  unsigned: 0,
+  negative: 1,
+  bytes: 2,
+  text: 3,
+  array: 4,
+  map: 5,
+  tag: 6,
+} as const;
 
 const NULL = 0xf6;
 
-const writeHead = (out: number[], major: number, n: number) => {
-  if (!Number.isSafeInteger(n) || n < 0) {
-    throw new RangeError(`CBOR argument out of range: ${n}`);
+/** Write a major type and its argument in the shortest form (RFC 8949 section 3). */
+const writeHead = (out: number[], major: number, argument: number): void => {
+  if (!Number.isSafeInteger(argument) || argument < 0) {
+    throw new RangeError(`CBOR cannot encode ${argument} as an integer or a length`);
   }
-  if (n < 24) {
-    out.push(major * 32 + n);
+  const type = major * 32;
+  if (argument < 24) {
+    out.push(type + argument);
     return;
   }
-  const width = n < 2 ** 8 ? 1 : n < 2 ** 16 ? 2 : n < 2 ** 32 ? 4 : 8;
-  out.push(major * 32 + { 1: 24, 2: 25, 4: 26, 8: 27 }[width]);
-  for (let i = width - 1; i >= 0; i--) {
-    out.push(Math.floor(n / 256 ** i) % 256);
+  const [additional, width] =
+    argument < 2 ** 8 ? [24, 1] : argument < 2 ** 16 ? [25, 2] : argument < 2 ** 32 ? [26, 4] : [27, 8];
+  out.push(type + additional);
+  // Division instead of shifts: the argument may be wider than 32 bits.
+  for (let place = width - 1; place >= 0; place--) {
+    out.push(Math.floor(argument / 256 ** place) % 256);
   }
 };
 
-const writeBytes = (out: number[], bytes: Uint8Array) => {
+const writeString = (out: number[], major: number, bytes: Uint8Array): void => {
+  writeHead(out, major, bytes.length);
   for (const byte of bytes) {
     out.push(byte);
   }
@@ -37,28 +61,25 @@ const write = (out: number[], value: Cbor): void => {
     out.push(NULL);
   } else if (typeof value === "number") {
     if (value < 0) {
-      writeHead(out, MAJOR.negative, -1 - value);
+      writeHead(out, Major.negative, -1 - value);
     } else {
-      writeHead(out, MAJOR.unsigned, value);
+      writeHead(out, Major.unsigned, value);
     }
   } else if (typeof value === "string") {
-    const bytes = new TextEncoder().encode(value);
-    writeHead(out, MAJOR.text, bytes.length);
-    writeBytes(out, bytes);
+    writeString(out, Major.text, new TextEncoder().encode(value));
   } else if (value instanceof Uint8Array) {
-    writeHead(out, MAJOR.bytes, value.length);
-    writeBytes(out, value);
-  } else if ("pairs" in value) {
-    writeHead(out, MAJOR.map, value.pairs.length);
-    for (const [key, item] of value.pairs) {
+    writeString(out, Major.bytes, value);
+  } else if (value instanceof Map) {
+    writeHead(out, Major.map, value.size);
+    for (const [key, item] of value) {
       write(out, key);
       write(out, item);
     }
   } else if ("tag" in value) {
-    writeHead(out, MAJOR.tag, value.tag);
+    writeHead(out, Major.tag, value.tag);
     write(out, value.value);
   } else {
-    writeHead(out, MAJOR.array, value.length);
+    writeHead(out, Major.array, value.length);
     for (const item of value) {
       write(out, item);
     }
