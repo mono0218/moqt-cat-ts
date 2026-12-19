@@ -17,7 +17,8 @@ const { privateKey, publicKey } = await crypto.subtle.generateKey(
   ["sign", "verify"],
 );
 const spki = new Uint8Array(await crypto.subtle.exportKey("spki", publicKey));
-const publicKeyPem = `-----BEGIN PUBLIC KEY-----\n${btoa(String.fromCharCode(...spki))}\n-----END PUBLIC KEY-----\n`;
+const lines = btoa(String.fromCharCode(...spki)).match(/.{1,64}/gu) ?? [];
+const publicKeyPem = `-----BEGIN PUBLIC KEY-----\n${lines.join("\n")}\n-----END PUBLIC KEY-----\n`;
 
 const base = {
   audience: "relay-id",
