@@ -1,6 +1,6 @@
 {
   "name": "moqt-cat",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Mint Common Access Tokens (CAT) for Media over QUIC Transport with WebCrypto. Zero dependencies; runs on Cloudflare Workers, browsers, Node.js, Deno and Bun.",
   "keywords": [
     "moq",
